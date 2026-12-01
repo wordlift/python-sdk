@@ -1,5 +1,18 @@
 # Changelog
 
+## 8.8.5 - 2026-12-01
+
+### Fixed
+
+- The Google carousel rule (`google-carousels-beta.ttl`) no longer fails an
+  `ItemList` that mixes `LocalBusiness`, `Product` or `Event` items with
+  untyped items, such as a plain URL string or an `@id` reference. Google's
+  Rich Results Test accepts these lists. RDFS inference gives every node a
+  type, so the rule never saw an item as untyped; it now checks for a
+  schema.org type. An item with any other schema.org type, for example a
+  `Person`, is still an error, and the rule now also checks lists that hold
+  `LocalBusiness`, `Product` or `Event` nodes directly in `itemListElement`.
+
 ## 8.8.4 - 2026-11-22
 
 ### Changed
