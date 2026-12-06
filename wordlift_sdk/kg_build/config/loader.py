@@ -79,14 +79,17 @@ ENV_PARSERS: dict[str, Callable[[str], Any]] = {
     "web_page_types": lambda v: [s.strip() for s in v.split(",") if s.strip()],
     "embedding_properties": lambda v: [s.strip() for s in v.split(",") if s.strip()],
     "ingest_loader": str,
-    "web_page_import_render_js": lambda v: v.strip().lower()
-    in {"1", "true", "yes", "on"},
+    "web_page_import_render_js": lambda v: (
+        v.strip().lower() in {"1", "true", "yes", "on"}
+    ),
     "web_page_import_wait_for": str,
     "web_page_import_country_code": str,
-    "web_page_import_premium_proxy": lambda v: v.strip().lower()
-    in {"1", "true", "yes", "on"},
-    "web_page_import_block_ads": lambda v: v.strip().lower()
-    in {"1", "true", "yes", "on"},
+    "web_page_import_premium_proxy": lambda v: (
+        v.strip().lower() in {"1", "true", "yes", "on"}
+    ),
+    "web_page_import_block_ads": lambda v: (
+        v.strip().lower() in {"1", "true", "yes", "on"}
+    ),
     "ingest_timeout_ms": lambda v: int(v.strip()),
     "google_search_console": lambda v: v.strip().lower() in {"1", "true", "yes", "on"},
     "service_account_file": str,
@@ -345,7 +348,8 @@ def load_profile_config(
     resolved_profiles: dict[str, ProfileDefinition] = {}
     for name in selected_names:
         selected_node = raw_profiles[name]
-        assert isinstance(selected_node, dict)
+        if not isinstance(selected_node, dict):
+            raise ProfileConfigError(f"Profile '{name}' must be a TOML table.")
         base_node = raw_profiles.get("_base")
         if not isinstance(base_node, dict):
             base_node = None

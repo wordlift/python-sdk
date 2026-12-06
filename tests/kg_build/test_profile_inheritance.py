@@ -639,8 +639,26 @@ nested = ["a", { deep = "${FR_NESTED}" }]
 inherit = "fr"
 """
 
+_MULTI_PROFILE_ENV = (
+    "BASE_KEY",
+    "BASE_CONCURRENCY",
+    "KEY_DE",
+    "KEY_FR",
+    "SITEMAP_URL",
+    "FR_CONCURRENCY",
+    "FR_NESTED",
+)
 
-def test_selected_profile_ignores_unset_env_of_other_profiles(tmp_path: Path) -> None:
+
+@pytest.fixture
+def clean_multi_profile_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in _MULTI_PROFILE_ENV:
+        monkeypatch.delenv(name, raising=False)
+
+
+def test_selected_profile_ignores_unset_env_of_other_profiles(
+    tmp_path: Path, clean_multi_profile_env: None
+) -> None:
     _write(tmp_path / "worai.toml", _MULTI_PROFILE)
 
     config = load_profile_config(
@@ -655,7 +673,9 @@ def test_selected_profile_ignores_unset_env_of_other_profiles(tmp_path: Path) ->
         config.get("fr")
 
 
-def test_selected_profile_still_fails_on_its_own_missing_env(tmp_path: Path) -> None:
+def test_selected_profile_still_fails_on_its_own_missing_env(
+    tmp_path: Path, clean_multi_profile_env: None
+) -> None:
     _write(tmp_path / "worai.toml", _MULTI_PROFILE)
 
     with pytest.raises(
@@ -673,7 +693,9 @@ def test_selected_profile_still_fails_on_its_own_missing_env(tmp_path: Path) -> 
         )
 
 
-def test_selected_profile_resolves_inherited_nested_env(tmp_path: Path) -> None:
+def test_selected_profile_resolves_inherited_nested_env(
+    tmp_path: Path, clean_multi_profile_env: None
+) -> None:
     _write(tmp_path / "worai.toml", _MULTI_PROFILE)
 
     config = load_profile_config(
@@ -700,8 +722,51 @@ def test_selected_profile_unknown_raises(tmp_path: Path) -> None:
         load_profile_config(tmp_path / "worai.toml", env={}, profile="missing")
 
 
-def test_without_selected_profile_all_profiles_still_resolve(tmp_path: Path) -> None:
+def test_without_selected_profile_all_profiles_still_resolve(
+    tmp_path: Path, clean_multi_profile_env: None
+) -> None:
     _write(tmp_path / "worai.toml", _MULTI_PROFILE)
 
     with pytest.raises(ProfileConfigError, match="Missing environment variable"):
         load_profile_config(tmp_path / "worai.toml", env={"KEY_DE": "wl_de"})
+
+
+def test_selected_profile_skips_invalid_sibling_profiles(tmp_path: Path) -> None:
+    _write(
+        tmp_path / "worai.toml",
+        """
+        [profiles.de]
+        api_key = "wl_de"
+
+        [profiles.loop_a]
+        inherit = "loop_b"
+
+        [profiles.loop_b]
+        inherit = "loop_a"
+
+        [profiles.bad_mode]
+        mapping_mode = "css"
+        """,
+    )
+
+    assert (
+        load_profile_config(tmp_path / "worai.toml", env={}, profile="de")
+        .get("de")
+        .api_key
+        == "wl_de"
+    )
+    with pytest.raises(ProfileConfigError, match="inheritance cycle"):
+        load_profile_config(tmp_path / "worai.toml", env={})
+
+
+def test_selected_profile_must_be_a_table(tmp_path: Path) -> None:
+    _write(
+        tmp_path / "worai.toml",
+        """
+        [profiles]
+        de = "not a table"
+        """,
+    )
+
+    with pytest.raises(ProfileConfigError, match="Profile 'de' must be a TOML table"):
+        load_profile_config(tmp_path / "worai.toml", env={}, profile="de")
