@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `load_profile_config(path, profile="<name>")` resolves only the selected
+  profile and the profiles it inherits from. An unset `${ENV_VAR}` that only
+  other profiles use no longer fails the load, so a CI job can export just the
+  selected profile's key. A missing variable in the selected profile still
+  fails with the profile and variable name. Without `profile`, every profile is
+  resolved, as before.
+
 ## 8.8.5 - 2026-12-01
 
 ### Fixed

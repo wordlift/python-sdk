@@ -141,6 +141,11 @@ Resolution rules:
 
 1. Apply interpolation after inheritance merge.
 2. If `strict_mapping = true`, missing env values must fail fast.
+3. `load_profile_config(path, profile="<name>")` resolves only the selected
+   profile (after merging its ancestors). Other profiles are not interpolated,
+   type-checked or validated, so an unset `${ENV_VAR}` used only by another
+   profile does not fail the load. Without `profile`, every profile is
+   resolved, as before.
 
 ## Postprocessors
 

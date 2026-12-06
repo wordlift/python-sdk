@@ -616,3 +616,92 @@ def test_missing_export_key_reports_lookup_diagnostics(tmp_path: Path) -> None:
     assert "profiles/_base/exports.toml" in message
     assert "Loaded exports files: []" in message
     assert "_base exports loaded: False" in message
+
+
+_MULTI_PROFILE = """
+[profiles._base]
+api_key = "${BASE_KEY}"
+concurrency = "${BASE_CONCURRENCY}"
+
+[profiles.de]
+api_key = "${KEY_DE}"
+concurrency = 4
+
+[profiles.fr]
+api_key = "${KEY_FR}"
+sitemap_url = "${SITEMAP_URL}"
+concurrency = "${FR_CONCURRENCY}"
+
+[profiles.fr.extra]
+nested = ["a", { deep = "${FR_NESTED}" }]
+
+[profiles.it]
+inherit = "fr"
+"""
+
+
+def test_selected_profile_ignores_unset_env_of_other_profiles(tmp_path: Path) -> None:
+    _write(tmp_path / "worai.toml", _MULTI_PROFILE)
+
+    config = load_profile_config(
+        tmp_path / "worai.toml", env={"KEY_DE": "wl_de"}, profile="de"
+    )
+
+    profile = config.get("de")
+    assert profile.api_key == "wl_de"
+    assert profile.settings["concurrency"] == 4
+    assert "sitemap_url" not in profile.settings
+    with pytest.raises(ProfileConfigError, match="Unknown profile: fr"):
+        config.get("fr")
+
+
+def test_selected_profile_still_fails_on_its_own_missing_env(tmp_path: Path) -> None:
+    _write(tmp_path / "worai.toml", _MULTI_PROFILE)
+
+    with pytest.raises(
+        ProfileConfigError,
+        match="Missing environment variable 'FR_NESTED' for profile 'fr'",
+    ):
+        load_profile_config(
+            tmp_path / "worai.toml",
+            env={
+                "KEY_FR": "wl_fr",
+                "SITEMAP_URL": "https://example.com/s.xml",
+                "FR_CONCURRENCY": "2",
+            },
+            profile="fr",
+        )
+
+
+def test_selected_profile_resolves_inherited_nested_env(tmp_path: Path) -> None:
+    _write(tmp_path / "worai.toml", _MULTI_PROFILE)
+
+    config = load_profile_config(
+        tmp_path / "worai.toml",
+        env={
+            "KEY_FR": "wl_fr",
+            "SITEMAP_URL": "https://example.com/s.xml",
+            "FR_CONCURRENCY": "2",
+            "FR_NESTED": "deep",
+        },
+        profile="it",
+    )
+
+    profile = config.get("it")
+    assert profile.api_key == "wl_fr"
+    assert profile.settings["concurrency"] == 2
+    assert profile.settings["extra"]["nested"][1]["deep"] == "deep"
+
+
+def test_selected_profile_unknown_raises(tmp_path: Path) -> None:
+    _write(tmp_path / "worai.toml", _MULTI_PROFILE)
+
+    with pytest.raises(ProfileConfigError, match="Unknown profile: missing"):
+        load_profile_config(tmp_path / "worai.toml", env={}, profile="missing")
+
+
+def test_without_selected_profile_all_profiles_still_resolve(tmp_path: Path) -> None:
+    _write(tmp_path / "worai.toml", _MULTI_PROFILE)
+
+    with pytest.raises(ProfileConfigError, match="Missing environment variable"):
+        load_profile_config(tmp_path / "worai.toml", env={"KEY_DE": "wl_de"})
