@@ -13,6 +13,7 @@ from urllib.parse import urlparse
 
 from html.parser import HTMLParser
 import json
+import threading
 
 from pyshacl import Validator
 from rdflib.collection import Collection
@@ -788,6 +789,9 @@ class PreparedShaclValidator:
         self._schemaorg_domain_rules = _schemaorg_domain_rules(
             prepared_shapes.shapes_graph
         )
+        # validate_graph swaps the data graph on this one pyshacl validator and
+        # reads it back while building the report, so calls must not overlap.
+        self._lock = threading.Lock()
         self._validator = _IdOnlySkippingValidator(
             Graph(),
             shacl_graph=prepared_shapes.shapes_graph,
@@ -814,11 +818,11 @@ class PreparedShaclValidator:
         if normalize_schema_org:
             data_graph = _normalize_schema_org_uris(data_graph)
 
-        self._validator.data_graph = data_graph
-        self._validator.pre_inferenced = False
-        self._validator._target_graph = None
-
-        conforms, report_graph, report_text = self._validator.run()
+        with self._lock:
+            self._validator.data_graph = data_graph
+            self._validator.pre_inferenced = False
+            self._validator._target_graph = None
+            conforms, report_graph, report_text = self._validator.run()
         domain_messages = _append_schemaorg_domain_results(
             data_graph=data_graph,
             report_graph=report_graph,

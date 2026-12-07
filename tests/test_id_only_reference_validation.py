@@ -5,6 +5,7 @@ left out of the report.
 """
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 from rdflib import Graph
@@ -19,6 +20,7 @@ from wordlift_sdk.validation.shacl import (
 _COLLEGE = "https://example.com/college"
 _OFFICE = "https://example.com/office"
 _ALUMNI_RANGE = "Schema.org range check: alumniOf."
+_HTTPS_IN_STOK = "https://schema.org/InStok"
 
 
 @pytest.fixture(scope="module")
@@ -26,12 +28,26 @@ def validator() -> PreparedShaclValidator:
     return PreparedShaclValidator.from_shape_specs()
 
 
+def _doc(*nodes: dict) -> dict:
+    return {"@context": "https://schema.org", "@graph": list(nodes)}
+
+
+def _graph(*nodes: dict) -> Graph:
+    graph = Graph()
+    graph.parse(
+        data=json.dumps(assign_stable_jsonld_ids(_doc(*nodes))), format="json-ld"
+    )
+    return graph
+
+
+def _summary(result) -> tuple[bool, int]:
+    return result.conforms, result.warning_count
+
+
 def _validate(validator: PreparedShaclValidator, *nodes: dict):
     """Validate the way the monitor does: stable ids, parse, validate, extract."""
-    doc = {"@context": "https://schema.org", "@graph": list(nodes)}
-    graph = Graph()
-    graph.parse(data=json.dumps(assign_stable_jsonld_ids(doc)), format="json-ld")
-    result = validator.validate_graph(graph)
+    doc = _doc(*nodes)
+    result = validator.validate_graph(_graph(*nodes))
     issues = extract_validation_issues(
         ValidationResult(
             conforms=result.conforms,
@@ -124,3 +140,46 @@ def test_conforms_when_only_violation_is_on_id_only_reference(validator) -> None
     assert described.conforms is False
     assert reference.conforms is True
     assert "Conforms: True" in reference.report_text
+
+
+def test_https_schema_org_enum_is_still_validated_without_normalization(
+    validator,
+) -> None:
+    # Graph-audit callers skip normalization, so an https enum value stays https.
+    product = {
+        "@type": "Product",
+        "@id": "https://example.com/p",
+        "name": "P",
+        "image": "https://example.com/p.jpg",
+        "offers": {
+            "@type": "Offer",
+            "price": "10",
+            "priceCurrency": "EUR",
+            "availability": {"@id": _HTTPS_IN_STOK},
+        },
+    }
+
+    result = validator.validate_graph(_graph(product), normalize_schema_org=False)
+
+    assert "InStok" in result.report_text
+
+
+def test_concurrent_calls_do_not_mix_pages() -> None:
+    # One validator shared by threads, as the graph audit does.
+    shared = PreparedShaclValidator.from_shape_specs(
+        ["google-job-posting.ttl", "schemaorg-grammar.ttl"]
+    )
+    pages = [
+        _graph(_job({"@id": _OFFICE}), {"@type": "Place", "@id": _OFFICE}),
+        _graph(_job({"@type": "Place", "name": "Office", "address": "Street"})),
+    ]
+    expected = [_summary(shared.validate_graph(page)) for page in pages]
+
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        actual = list(
+            executor.map(
+                lambda i: _summary(shared.validate_graph(pages[i])), [0, 1] * 10
+            )
+        )
+
+    assert actual == [expected[0], expected[1]] * 10
