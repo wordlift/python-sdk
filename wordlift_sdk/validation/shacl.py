@@ -14,6 +14,7 @@ from urllib.parse import urlparse
 from html.parser import HTMLParser
 import json
 
+from pyshacl import Validator
 from rdflib.collection import Collection
 from rdflib import BNode, Graph, Literal, Namespace, URIRef
 from rdflib.namespace import RDF, SH
@@ -26,6 +27,7 @@ DEFAULT_OPT_IN_EXCLUDED_SHAPES = {"google-image-license-metadata.ttl"}
 _SCHEMAORG_GRAMMAR_SHAPE = "schemaorg-grammar.ttl"
 _SCHEMAORG_SUBCLASS_ONTOLOGY_RESOURCE = "schemaorg-subclass-ontology.nt"
 _SCHEMAORG_HTTP = "http://schema.org/"
+_SCHEMAORG_PREFIXES = (_SCHEMAORG_HTTP, "https://schema.org/")
 _SCHEMAORG_GRAMMAR = Namespace("https://wordlift.io/shacl/schemaorg-grammar/")
 _DOMAIN_RULE_CLASS = _SCHEMAORG_GRAMMAR.PropertyDomainRule
 _DOMAIN_RULE_PATH = _SCHEMAORG_GRAMMAR.path
@@ -726,17 +728,79 @@ def prepare_shapes(shape_specs: Iterable[str] | None = None) -> PreparedShapes:
     return _prepare_shapes_cached(tuple(_resolve_shape_sources(shape_specs)))
 
 
+def _is_id_only_reference(node: object, data_graph: Graph) -> bool:
+    """True for an ``@id`` the page only references (``{"@id": ...}``) and never
+    describes: it is the subject of no triple in the un-inferred data graph.
+
+    Not references, so still validated: ids the SDK assigned to inline objects
+    (an object whose properties were all null has no triples either), and
+    schema.org IRIs (enum values such as ``InStock``, and classes).
+    """
+    return (
+        isinstance(node, URIRef)
+        and not _is_sdk_assigned_id(str(node))
+        and not str(node).startswith(_SCHEMAORG_PREFIXES)
+        and (node, None, None) not in data_graph
+    )
+
+
+class _IdOnlySkippingValidator(Validator):
+    """pyshacl Validator that leaves @id-only references out of the report.
+
+    Google's Rich Results Test does not validate an entity the page only
+    references by ``@id``, so a result whose focus node or value is such a
+    reference is dropped before the report graph and text are built. The node is
+    still evaluated; only its results are discarded.
+    """
+
+    def create_validation_report(self, sg, conforms, results):
+        kept = [
+            result
+            for result in results
+            if not any(
+                p in (SH.focusNode, SH.value)
+                and isinstance(o, tuple)
+                and _is_id_only_reference(o[1], self.data_graph)
+                for _, p, o in result[2]
+            )
+        ]
+        if len(kept) != len(results):
+            conforms = not any(
+                p == SH.resultSeverity and o == SH.Violation
+                for result in kept
+                for _, p, o in result[2]
+            )
+        return super().create_validation_report(sg, conforms, kept)
+
+    def run(self):
+        # pyshacl's run() returns the verdict it reached before the results were
+        # filtered; the report carries the one that matches what is left.
+        _, report_graph, report_text = super().run()
+        conforms = (None, SH.conforms, Literal(True)) in report_graph
+        return conforms, report_graph, report_text
+
+
 class PreparedShaclValidator:
     """Reusable SHACL validator with cached shape loading and warmed shape harvest."""
 
-    def __init__(self, prepared_shapes: PreparedShapes):
-        from pyshacl import Validator
-
+    def __init__(
+        self,
+        prepared_shapes: PreparedShapes,
+        *,
+        skip_id_only_references: bool = False,
+    ):
+        """*skip_id_only_references*: leave out results about entities the page
+        only references by ``@id`` and never describes, as Google's Rich Results
+        Test does. Meant for a page's own JSON-LD; off by default because a
+        subgraph cut from a larger graph has references described outside it."""
         self._prepared_shapes = prepared_shapes
         self._schemaorg_domain_rules = _schemaorg_domain_rules(
             prepared_shapes.shapes_graph
         )
-        self._validator = Validator(
+        validator_cls = (
+            _IdOnlySkippingValidator if skip_id_only_references else Validator
+        )
+        self._validator = validator_cls(
             Graph(),
             shacl_graph=prepared_shapes.shapes_graph,
             options=dict(_VALIDATOR_OPTIONS),
@@ -745,9 +809,15 @@ class PreparedShaclValidator:
 
     @classmethod
     def from_shape_specs(
-        cls, shape_specs: Iterable[str] | None = None
+        cls,
+        shape_specs: Iterable[str] | None = None,
+        *,
+        skip_id_only_references: bool = False,
     ) -> "PreparedShaclValidator":
-        return cls(prepare_shapes(shape_specs))
+        return cls(
+            prepare_shapes(shape_specs),
+            skip_id_only_references=skip_id_only_references,
+        )
 
     @property
     def prepared_shapes(self) -> PreparedShapes:
