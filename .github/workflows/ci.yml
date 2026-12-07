@@ -43,13 +43,10 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
-      - name: Install pipx
-        run: |
-          python -m pip install --user pipx
-          python -m pipx ensurepath
-
+      # The runner image's PIPX_HOME (/opt/pipx) is no longer writable,
+      # so install Poetry with pip into the setup-python interpreter.
       - name: Install Poetry
-        run: ~/.local/bin/pipx install poetry==2.2.1
+        run: python -m pip install poetry==2.2.1
 
       - name: Install slice dependencies
         run: poetry install --no-interaction --extras "${{ matrix.slice }}"
@@ -78,13 +75,10 @@ jobs:
         with:
           python-version: "3.13"
 
-      - name: Install pipx
-        run: |
-          python -m pip install --user pipx
-          python -m pipx ensurepath
-
+      # The runner image's PIPX_HOME (/opt/pipx) is no longer writable,
+      # so install Poetry with pip into the setup-python interpreter.
       - name: Install Poetry
-        run: ~/.local/bin/pipx install poetry==2.2.1
+        run: python -m pip install poetry==2.2.1
 
       - name: Install dependencies
         run: poetry install --no-interaction --extras "all"
@@ -112,13 +106,10 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install pipx
-        run: |
-          python -m pip install --user pipx
-          python -m pipx ensurepath
-
-      - name: Install Poetry 2.2.1
-        run: pipx install poetry==2.2.1
+      # The runner image's PIPX_HOME (/opt/pipx) is no longer writable,
+      # so install Poetry with pip into the setup-python interpreter.
+      - name: Install Poetry
+        run: python -m pip install poetry==2.2.1
 
       - name: Install dependencies
         run: poetry install --no-root --no-interaction
