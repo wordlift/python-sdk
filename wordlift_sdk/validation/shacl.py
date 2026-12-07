@@ -217,8 +217,13 @@ def _build_node_pointer_map(data: object) -> dict[str, str]:
     return mapping
 
 
+def _is_sdk_assigned_id(node_id: str) -> bool:
+    """True for an id :func:`assign_stable_jsonld_ids` injected, not one the page wrote."""
+    return node_id.startswith(_SYNTHETIC_ID_PREFIX)
+
+
 def _public_focus_node(focus_node: str | None) -> str | None:
-    if focus_node is None or focus_node.startswith(_SYNTHETIC_ID_PREFIX):
+    if focus_node is None or _is_sdk_assigned_id(focus_node):
         return None
     return focus_node
 
