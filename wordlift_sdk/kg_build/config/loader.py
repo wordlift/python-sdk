@@ -79,14 +79,17 @@ ENV_PARSERS: dict[str, Callable[[str], Any]] = {
     "web_page_types": lambda v: [s.strip() for s in v.split(",") if s.strip()],
     "embedding_properties": lambda v: [s.strip() for s in v.split(",") if s.strip()],
     "ingest_loader": str,
-    "web_page_import_render_js": lambda v: v.strip().lower()
-    in {"1", "true", "yes", "on"},
+    "web_page_import_render_js": lambda v: (
+        v.strip().lower() in {"1", "true", "yes", "on"}
+    ),
     "web_page_import_wait_for": str,
     "web_page_import_country_code": str,
-    "web_page_import_premium_proxy": lambda v: v.strip().lower()
-    in {"1", "true", "yes", "on"},
-    "web_page_import_block_ads": lambda v: v.strip().lower()
-    in {"1", "true", "yes", "on"},
+    "web_page_import_premium_proxy": lambda v: (
+        v.strip().lower() in {"1", "true", "yes", "on"}
+    ),
+    "web_page_import_block_ads": lambda v: (
+        v.strip().lower() in {"1", "true", "yes", "on"}
+    ),
     "ingest_timeout_ms": lambda v: int(v.strip()),
     "google_search_console": lambda v: v.strip().lower() in {"1", "true", "yes", "on"},
     "service_account_file": str,
@@ -278,8 +281,18 @@ def _build_overlay_dirs(
 
 
 def load_profile_config(
-    config_path: Path | str, env: dict[str, str] | None = None
+    config_path: Path | str,
+    env: dict[str, str] | None = None,
+    *,
+    profile: str | None = None,
 ) -> ProfileConfig:
+    """Load and resolve profiles from a ``worai.toml`` file.
+
+    With ``profile``, only that profile is resolved: its ancestors are merged
+    into it, but no other profile is interpolated, type-checked or validated,
+    so an unset ``${ENV_VAR}`` that only other profiles use is ignored. The
+    returned config then holds that profile alone.
+    """
     path = Path(config_path)
     if not path.exists():
         raise FileNotFoundError(f"Config not found: {path}")
@@ -296,6 +309,10 @@ def load_profile_config(
     env_dict = dict(os.environ)
     if env is not None:
         env_dict.update(env)
+
+    if profile is not None and profile not in raw_profiles:
+        raise ProfileConfigError(f"Unknown profile: {profile}")
+    selected_names = [profile] if profile is not None else list(raw_profiles)
 
     has_base = "_base" in raw_profiles
     cache: dict[str, dict[str, Any]] = {}
@@ -329,9 +346,10 @@ def load_profile_config(
         return merged
 
     resolved_profiles: dict[str, ProfileDefinition] = {}
-    for name in raw_profiles:
+    for name in selected_names:
         selected_node = raw_profiles[name]
-        assert isinstance(selected_node, dict)
+        if not isinstance(selected_node, dict):
+            raise ProfileConfigError(f"Profile '{name}' must be a TOML table.")
         base_node = raw_profiles.get("_base")
         if not isinstance(base_node, dict):
             base_node = None
