@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 8.9.0 - 2026-12-07
 
 ### Added
 
