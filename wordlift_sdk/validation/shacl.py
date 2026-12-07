@@ -29,6 +29,7 @@ _SCHEMAORG_GRAMMAR_SHAPE = "schemaorg-grammar.ttl"
 _SCHEMAORG_SUBCLASS_ONTOLOGY_RESOURCE = "schemaorg-subclass-ontology.nt"
 _SCHEMAORG_HTTP = "http://schema.org/"
 _SCHEMAORG_PREFIXES = (_SCHEMAORG_HTTP, "https://schema.org/")
+_SCHEMAORG_ENUMERATION = URIRef(f"{_SCHEMAORG_HTTP}Enumeration")
 _SCHEMAORG_GRAMMAR = Namespace("https://wordlift.io/shacl/schemaorg-grammar/")
 _DOMAIN_RULE_CLASS = _SCHEMAORG_GRAMMAR.PropertyDomainRule
 _DOMAIN_RULE_PATH = _SCHEMAORG_GRAMMAR.path
@@ -745,25 +746,54 @@ def _is_id_only_reference(node: object, data_graph: Graph) -> bool:
     )
 
 
+def _enumeration_range_shapes(shapes_graph: Graph) -> frozenset[Identifier]:
+    """Range-check shapes of properties whose value comes from a schema.org
+    enumeration (``availability`` takes ``ItemAvailability``). There an ``@id``
+    is the value itself, such as ``InStock``, not a reference to an entity."""
+    return frozenset(
+        shape
+        for shape in shapes_graph.subjects(SH["or"], None)
+        if any(
+            expected == _SCHEMAORG_ENUMERATION
+            or _SCHEMAORG_ENUMERATION in _schemaorg_superclasses(expected)
+            for expected in _shape_expected_classes(shapes_graph, shape)
+        )
+    )
+
+
 class _IdOnlySkippingValidator(Validator):
     """pyshacl Validator that leaves @id-only references out of the report.
 
     Google's Rich Results Test does not validate an entity the page only
     references by ``@id``, so a result whose focus node or value is such a
     reference is dropped before the report graph and text are built. The node is
-    still evaluated; only its results are discarded.
+    still evaluated; only its results are discarded. Results of enumeration
+    range checks are kept: their ``@id`` is a value, not a reference.
     """
+
+    def __init__(self, data_graph, *, shacl_graph, **kwargs):
+        super().__init__(data_graph, shacl_graph=shacl_graph, **kwargs)
+        self._enumeration_shapes = _enumeration_range_shapes(shacl_graph)
+
+    def _is_on_id_only_reference(self, result) -> bool:
+        triples = result[2]
+        if any(
+            p == SH.sourceShape
+            and isinstance(o, tuple)
+            and o[1] in self._enumeration_shapes
+            for _, p, o in triples
+        ):
+            return False
+        return any(
+            p in (SH.focusNode, SH.value)
+            and isinstance(o, tuple)
+            and _is_id_only_reference(o[1], self.data_graph)
+            for _, p, o in triples
+        )
 
     def create_validation_report(self, sg, conforms, results):
         kept = [
-            result
-            for result in results
-            if not any(
-                p in (SH.focusNode, SH.value)
-                and isinstance(o, tuple)
-                and _is_id_only_reference(o[1], self.data_graph)
-                for _, p, o in result[2]
-            )
+            result for result in results if not self._is_on_id_only_reference(result)
         ]
         if len(kept) != len(results):
             conforms = not any(

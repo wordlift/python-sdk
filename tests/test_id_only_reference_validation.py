@@ -120,6 +120,19 @@ def test_schema_org_enum_value_is_still_validated(validator) -> None:
     assert "InStok" in result.report_text
 
 
+def test_non_schema_org_enum_value_is_still_validated(validator) -> None:
+    # On an enumeration property the @id is the value, not a reference.
+    offer = {
+        "@type": "Offer",
+        "@id": "https://example.com/o",
+        "availability": {"@id": "http://purl.org/goodrelations/v1#InStock"},
+    }
+
+    _, issues = _validate(validator, offer)
+
+    assert "Schema.org range check: availability." in [i.message for i in issues]
+
+
 def test_inline_object_without_data_is_still_validated(validator) -> None:
     # All properties null: the inline object has no triples, like a reference,
     # but it is not one, so its missing address is still a violation.
