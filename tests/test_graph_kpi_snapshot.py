@@ -241,7 +241,10 @@ def test_build_graph_kpi_api_payload_is_numeric_except_snapshot_metadata(
     assert payload["schema_compliance_errors"] == 2
     assert payload["schema_compliance_urls_checked"] == 2
     assert payload["schema_compliance_urls_with_errors"] == 1
-    assert payload["graph_health_score"] == 43
+    # data:brand-missing is an @id-only reference, so it has no range warning;
+    # it still counts as a broken link.
+    assert payload["schema_compliance_warnings"] == 0
+    assert payload["graph_health_score"] == 48
     assert payload["all_entity_types"]["Product"] == 3
     assert payload["all_properties_by_predicate"]["schema:url"] == 3
     assert "orphan_entity_examples" not in payload

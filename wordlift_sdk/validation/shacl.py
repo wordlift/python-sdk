@@ -783,24 +783,12 @@ class _IdOnlySkippingValidator(Validator):
 class PreparedShaclValidator:
     """Reusable SHACL validator with cached shape loading and warmed shape harvest."""
 
-    def __init__(
-        self,
-        prepared_shapes: PreparedShapes,
-        *,
-        skip_id_only_references: bool = False,
-    ):
-        """*skip_id_only_references*: leave out results about entities the page
-        only references by ``@id`` and never describes, as Google's Rich Results
-        Test does. Meant for a page's own JSON-LD; off by default because a
-        subgraph cut from a larger graph has references described outside it."""
+    def __init__(self, prepared_shapes: PreparedShapes):
         self._prepared_shapes = prepared_shapes
         self._schemaorg_domain_rules = _schemaorg_domain_rules(
             prepared_shapes.shapes_graph
         )
-        validator_cls = (
-            _IdOnlySkippingValidator if skip_id_only_references else Validator
-        )
-        self._validator = validator_cls(
+        self._validator = _IdOnlySkippingValidator(
             Graph(),
             shacl_graph=prepared_shapes.shapes_graph,
             options=dict(_VALIDATOR_OPTIONS),
@@ -809,15 +797,9 @@ class PreparedShaclValidator:
 
     @classmethod
     def from_shape_specs(
-        cls,
-        shape_specs: Iterable[str] | None = None,
-        *,
-        skip_id_only_references: bool = False,
+        cls, shape_specs: Iterable[str] | None = None
     ) -> "PreparedShaclValidator":
-        return cls(
-            prepare_shapes(shape_specs),
-            skip_id_only_references=skip_id_only_references,
-        )
+        return cls(prepare_shapes(shape_specs))
 
     @property
     def prepared_shapes(self) -> PreparedShapes:

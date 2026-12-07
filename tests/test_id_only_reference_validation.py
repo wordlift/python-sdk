@@ -1,7 +1,7 @@
 """@id-only references are not validated, as in Google's Rich Results Test.
 
-With ``skip_id_only_references``, an entity the page only references by
-``{"@id": ...}`` and never describes is left out of the report.
+An entity the page only references by ``{"@id": ...}`` and never describes is
+left out of the report.
 """
 
 import json
@@ -18,15 +18,11 @@ from wordlift_sdk.validation.shacl import (
 
 _COLLEGE = "https://example.com/college"
 _OFFICE = "https://example.com/office"
+_ALUMNI_RANGE = "Schema.org range check: alumniOf."
 
 
 @pytest.fixture(scope="module")
-def skipping() -> PreparedShaclValidator:
-    return PreparedShaclValidator.from_shape_specs(skip_id_only_references=True)
-
-
-@pytest.fixture(scope="module")
-def default() -> PreparedShaclValidator:
+def validator() -> PreparedShaclValidator:
     return PreparedShaclValidator.from_shape_specs()
 
 
@@ -47,7 +43,7 @@ def _validate(validator: PreparedShaclValidator, *nodes: dict):
         ),
         doc,
     )
-    return result, [issue.message for issue in issues]
+    return result, issues
 
 
 def _person(alumni_of: dict) -> dict:
@@ -71,32 +67,25 @@ def _job(job_location: dict) -> dict:
     }
 
 
-_ALUMNI_RANGE = "Schema.org range check: alumniOf."
+def test_id_only_reference_is_skipped(validator) -> None:
+    result, issues = _validate(validator, _person({"@id": _COLLEGE}))
+
+    assert _ALUMNI_RANGE not in [issue.message for issue in issues]
+    assert _ALUMNI_RANGE not in result.report_text
+    assert result.warning_count == sum(i.severity == "Warning" for i in issues)
 
 
-def test_id_only_reference_is_skipped(skipping, default) -> None:
-    person = _person({"@id": _COLLEGE})
-
-    kept, kept_messages = _validate(default, person)
-    skipped, skipped_messages = _validate(skipping, person)
-
-    assert _ALUMNI_RANGE in kept_messages
-    assert _ALUMNI_RANGE not in skipped_messages
-    assert _ALUMNI_RANGE not in skipped.report_text
-    assert skipped.warning_count == kept.warning_count - 1
-
-
-def test_reference_described_elsewhere_is_still_validated(skipping) -> None:
-    _, messages = _validate(
-        skipping,
+def test_reference_described_elsewhere_is_still_validated(validator) -> None:
+    _, issues = _validate(
+        validator,
         _person({"@id": _COLLEGE}),
         {"@type": "Place", "@id": _COLLEGE, "name": "Not an organization"},
     )
 
-    assert _ALUMNI_RANGE in messages
+    assert _ALUMNI_RANGE in [issue.message for issue in issues]
 
 
-def test_schema_org_enum_value_is_still_validated(skipping) -> None:
+def test_schema_org_enum_value_is_still_validated(validator) -> None:
     product = {
         "@type": "Product",
         "@id": "https://example.com/p",
@@ -110,27 +99,28 @@ def test_schema_org_enum_value_is_still_validated(skipping) -> None:
         },
     }
 
-    result, _ = _validate(skipping, product)
+    result, _ = _validate(validator, product)
 
     assert "InStok" in result.report_text
 
 
-def test_inline_object_without_data_is_still_validated(skipping) -> None:
+def test_inline_object_without_data_is_still_validated(validator) -> None:
     # All properties null: the inline object has no triples, like a reference,
     # but it is not one, so its missing address is still a violation.
-    result, _ = _validate(skipping, _job({"address": None}))
+    result, _ = _validate(validator, _job({"address": None}))
 
     assert result.conforms is False
 
 
-def test_conforms_when_only_violation_is_on_id_only_reference(
-    skipping, default
-) -> None:
-    reference = _job({"@id": _OFFICE})
+def test_conforms_when_only_violation_is_on_id_only_reference(validator) -> None:
+    reference, _ = _validate(validator, _job({"@id": _OFFICE}))
+    # Control: the same location described without an address is a violation.
+    described, _ = _validate(
+        validator,
+        _job({"@id": _OFFICE}),
+        {"@type": "Place", "@id": _OFFICE, "name": "Office"},
+    )
 
-    skipped, _ = _validate(skipping, reference)
-    kept, _ = _validate(default, reference)
-
-    assert kept.conforms is False
-    assert skipped.conforms is True
-    assert "Conforms: True" in skipped.report_text
+    assert described.conforms is False
+    assert reference.conforms is True
+    assert "Conforms: True" in reference.report_text
