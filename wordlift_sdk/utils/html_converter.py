@@ -84,13 +84,10 @@ class HtmlConverter:
         return self._strip_invalid_xml_chars(self._strip_invalid_xml_char_refs(value))
 
     def _is_valid_xml_codepoint(self, codepoint: int) -> bool:
-        if codepoint in (0x9, 0xA, 0xD):
-            return True
-        if 0x20 <= codepoint <= 0xD7FF:
-            return True
-        if 0xE000 <= codepoint <= 0xFFFD:
-            return True
-        return 0x10000 <= codepoint <= 0x10FFFF
+        # _INVALID_XML_CHARS_RE is the one definition of the allowed set.
+        if not 0 <= codepoint <= 0x10FFFF:
+            return False
+        return _INVALID_XML_CHARS_RE.match(chr(codepoint)) is None
 
     def _validate_xml(self, value: str) -> ET.ParseError | None:
         try:
