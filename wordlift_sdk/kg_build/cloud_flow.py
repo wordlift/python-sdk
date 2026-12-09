@@ -219,6 +219,7 @@ async def run_cloud_workflow(
     temp_sa_path: str | None = None
     temp_config_path: str | None = None
     protocol = None
+    container = None
 
     try:
         debug_dir = get_debug_output_dir(config)
@@ -305,6 +306,10 @@ async def run_cloud_workflow(
                 result = close()
                 if isawaitable(result):
                     await result
+        if container is not None:
+            close_container = getattr(container, "close", None)
+            if callable(close_container):
+                close_container()
         if temp_config_path and os.path.exists(temp_config_path):
             os.remove(temp_config_path)
         if temp_sa_path and os.path.exists(temp_sa_path):

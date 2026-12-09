@@ -133,3 +133,14 @@ class TestHtmlConverter:
         root = ET.fromstring(xhtml_output)
         assert root.findall(".//div")
         assert root.findall(".//h1")
+
+
+def test_strip_invalid_xml_chars_keeps_exactly_the_xml_char_production():
+    converter = HtmlConverter()
+    every_codepoint = "".join(chr(cp) for cp in range(0x110000))
+
+    stripped = converter._strip_invalid_xml_chars(every_codepoint)
+
+    assert stripped == "".join(
+        ch for ch in every_codepoint if converter._is_valid_xml_codepoint(ord(ch))
+    )
