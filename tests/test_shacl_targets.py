@@ -161,3 +161,39 @@ def test_concurrent_calls_do_not_share_per_call_state(monkeypatch):
         t.join()
 
     assert results == [True] * len(graphs)
+
+
+def test_advanced_mode_runs_every_shape(monkeypatch):
+    from wordlift_sdk.validation import shacl
+
+    seen = {}
+
+    class _FakeShaclGraph:
+        shapes = ()
+
+    class _FakeValidator:
+        def __init__(self, data_graph, *, shacl_graph, options):
+            self.shacl_graph = _FakeShaclGraph()
+            self.options = dict(options)
+
+        @classmethod
+        def _run_pre_inference(cls, target_graph, inference_option):
+            pass
+
+        def run(self):
+            seen["use_shapes"] = self.options["use_shapes"]
+            return True, Graph(), ""
+
+    monkeypatch.setattr("pyshacl.Validator", _FakeValidator)
+    validator = shacl.PreparedShaclValidator(
+        shacl.PreparedShapes(shape_specs=(), shapes_graph=Graph(), shape_source_map={})
+    )
+    validator._target_index.select = lambda graph: [EX + "Picked"]
+    graph = _graph((EX + "a", RDF.type, EX + "Thing"))
+
+    validator.validate_graph(graph, normalize_schema_org=False)
+    assert seen["use_shapes"] == [EX + "Picked"]
+
+    validator._validator.options["advanced"] = True
+    validator.validate_graph(graph, normalize_schema_org=False)
+    assert seen["use_shapes"] is None

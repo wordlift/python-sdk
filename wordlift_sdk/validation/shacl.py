@@ -770,7 +770,13 @@ class PreparedShaclValidator:
         type(self._validator)._run_pre_inference(
             inferred, _VALIDATOR_OPTIONS["inference"]
         )
-        use_shapes = self._target_index.select(inferred)
+        # SHACL-AF rules (advanced mode) can add types while run() validates, after
+        # the shapes were picked, so that mode always runs every shape.
+        use_shapes = (
+            None
+            if self._validator.options.get("advanced")
+            else self._target_index.select(inferred)
+        )
         with self._run_lock:
             self._validator.data_graph = data_graph
             self._validator.pre_inferenced = True
