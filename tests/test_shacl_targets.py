@@ -91,6 +91,10 @@ def test_prefiltered_validation_reports_what_a_full_run_reports():
     validator = PreparedShaclValidator.from_shape_specs(None)
 
     prefiltered = validator.validate_graph(graph)
+    inferred = validator._validator._target_graph
+    selected = validator._target_index.select(inferred)
+    assert selected is not None
+    assert len(selected) < len(validator._target_index._indexed)
     full = validator._validator
     full.data_graph = _normalize_schema_org_uris(graph)
     full.pre_inferenced = False
@@ -108,3 +112,52 @@ def test_prefiltered_validation_reports_what_a_full_run_reports():
 
     assert prefiltered.conforms == conforms
     assert results(prefiltered.report_graph) == results(report)
+
+
+def test_concurrent_calls_do_not_share_per_call_state(monkeypatch):
+    import threading
+    import time
+
+    from wordlift_sdk.validation import shacl
+
+    class _FakeShaclGraph:
+        shapes = ()
+
+    class _FakeValidator:
+        def __init__(self, data_graph, *, shacl_graph, options):
+            self.shacl_graph = _FakeShaclGraph()
+            self.options = dict(options)
+
+        @classmethod
+        def _run_pre_inference(cls, target_graph, inference_option):
+            pass
+
+        def run(self):
+            seen = self.data_graph
+            time.sleep(0.01)  # let another thread overwrite shared state
+            mixed = self.data_graph is not seen or len(self._target_graph) != len(seen)
+            return not mixed, Graph(), ""
+
+    monkeypatch.setattr("pyshacl.Validator", _FakeValidator)
+    validator = shacl.PreparedShaclValidator(
+        shacl.PreparedShapes(shape_specs=(), shapes_graph=Graph(), shape_source_map={})
+    )
+    graphs = [
+        _graph(*((EX + f"s{i}", EX + "p", EX + f"o{j}") for j in range(i + 1)))
+        for i in range(8)
+    ]
+    results = []
+    threads = [
+        threading.Thread(
+            target=lambda g=g: results.append(
+                validator.validate_graph(g, normalize_schema_org=False).conforms
+            )
+        )
+        for g in graphs
+    ]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+    assert results == [True] * len(graphs)
