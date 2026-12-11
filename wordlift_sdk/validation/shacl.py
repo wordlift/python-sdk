@@ -13,6 +13,7 @@ from urllib.parse import urlparse
 
 from html.parser import HTMLParser
 import json
+import threading
 
 from rdflib.collection import Collection
 from rdflib import BNode, Graph, Literal, Namespace, URIRef
@@ -21,6 +22,7 @@ from rdflib.term import Identifier
 from requests import Response, get
 
 from wordlift_sdk.render import RenderOptions, render_html
+from wordlift_sdk.validation.shacl_targets import ShapeTargetIndex
 
 DEFAULT_OPT_IN_EXCLUDED_SHAPES = {"google-image-license-metadata.ttl"}
 _SCHEMAORG_GRAMMAR_SHAPE = "schemaorg-grammar.ttl"
@@ -736,7 +738,10 @@ class PreparedShaclValidator:
             shacl_graph=prepared_shapes.shapes_graph,
             options=dict(_VALIDATOR_OPTIONS),
         )
-        _ = self._validator.shacl_graph.shapes
+        self._target_index = ShapeTargetIndex(self._validator.shacl_graph.shapes)
+        # run() reads the per-call state set on the shared pyshacl Validator
+        # (data graph, target graph, use_shapes), so calls must not interleave.
+        self._run_lock = threading.Lock()
 
     @classmethod
     def from_shape_specs(
@@ -757,11 +762,27 @@ class PreparedShaclValidator:
         if normalize_schema_org:
             data_graph = _normalize_schema_org_uris(data_graph)
 
-        self._validator.data_graph = data_graph
-        self._validator.pre_inferenced = False
-        self._validator._target_graph = None
+        # Infer here instead of inside run(), so the shapes can be picked from the
+        # same inferred graph pyshacl validates.
+        from pyshacl.rdfutil import clone_graph
 
-        conforms, report_graph, report_text = self._validator.run()
+        inferred = clone_graph(data_graph)
+        type(self._validator)._run_pre_inference(
+            inferred, _VALIDATOR_OPTIONS["inference"]
+        )
+        # SHACL-AF rules (advanced mode) can add types while run() validates, after
+        # the shapes were picked, so that mode always runs every shape.
+        use_shapes = (
+            None
+            if self._validator.options.get("advanced")
+            else self._target_index.select(inferred)
+        )
+        with self._run_lock:
+            self._validator.data_graph = data_graph
+            self._validator.pre_inferenced = True
+            self._validator._target_graph = inferred
+            self._validator.options["use_shapes"] = use_shapes
+            conforms, report_graph, report_text = self._validator.run()
         domain_messages = _append_schemaorg_domain_results(
             data_graph=data_graph,
             report_graph=report_graph,
