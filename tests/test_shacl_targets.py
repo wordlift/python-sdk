@@ -1,3 +1,7 @@
+from collections import Counter
+from pathlib import Path
+
+import pytest
 from rdflib import Graph, URIRef
 from rdflib.namespace import RDF, RDFS, SH
 
@@ -78,40 +82,75 @@ def test_target_nodes_custom_targets_and_non_url_shapes_force_full_runs():
         assert ShapeTargetIndex([shape]).select(graph) is None
 
 
-def test_prefiltered_validation_reports_what_a_full_run_reports():
-    from pathlib import Path
+_TESTS_DIR = Path(__file__).parent
+# Every JSON-LD/Turtle data fixture in the repo: each one is validated with the
+# prefilter and with every shape, and the reports must match.
+_DATA_FIXTURES = sorted(
+    path for pattern in ("**/*.jsonld", "**/*.ttl") for path in _TESTS_DIR.glob(pattern)
+)
 
-    from wordlift_sdk.validation.shacl import (
-        PreparedShaclValidator,
-        _normalize_schema_org_uris,
+
+def test_fixture_sweep_covers_the_fixtures():
+    # Guards the sweep below against a moved or renamed fixtures directory.
+    assert len(_DATA_FIXTURES) >= 150
+
+
+@pytest.fixture(scope="module")
+def default_validator():
+    from wordlift_sdk.validation.shacl import PreparedShaclValidator
+
+    return PreparedShaclValidator.from_shape_specs(None)
+
+
+def _report_results(report: Graph) -> Counter:
+    keys = (
+        SH.focusNode,
+        SH.resultPath,
+        SH.sourceShape,
+        SH.resultSeverity,
+        SH.sourceConstraintComponent,
+        SH.value,
+    )
+    return Counter(
+        tuple(report.value(result, key) for key in keys)
+        for result in report.subjects(SH.resultSeverity, None)
     )
 
-    fixture = Path(__file__).parent / "fixtures/search_gallery/book/jsonld"
+
+@pytest.mark.parametrize(
+    "fixture", _DATA_FIXTURES, ids=lambda p: str(p.relative_to(_TESTS_DIR))
+)
+def test_prefiltered_validation_reports_what_a_full_run_reports(
+    fixture, default_validator, monkeypatch
+):
+    graph = Graph().parse(
+        fixture, format="json-ld" if fixture.suffix == ".jsonld" else "turtle"
+    )
+    assert graph, "fixture parsed to an empty graph"
+
+    prefiltered = default_validator.validate_graph(graph)
+    with monkeypatch.context() as patch:
+        patch.setattr(default_validator._target_index, "select", lambda _: None)
+        full = default_validator.validate_graph(graph)
+
+    assert prefiltered.conforms == full.conforms
+    assert prefiltered.warning_count == full.warning_count
+    assert _report_results(prefiltered.report_graph) == _report_results(
+        full.report_graph
+    )
+
+
+def test_prefilter_narrows_the_shapes_for_a_real_page(default_validator):
+    fixture = _TESTS_DIR / "fixtures/search_gallery/book/jsonld"
     graph = Graph().parse(min(fixture.glob("*.jsonld")), format="json-ld")
-    validator = PreparedShaclValidator.from_shape_specs(None)
 
-    prefiltered = validator.validate_graph(graph)
-    inferred = validator._validator._target_graph
-    selected = validator._target_index.select(inferred)
+    default_validator.validate_graph(graph)
+    selected = default_validator._target_index.select(
+        default_validator._validator._target_graph
+    )
+
     assert selected is not None
-    assert len(selected) < len(validator._target_index._indexed)
-    full = validator._validator
-    full.data_graph = _normalize_schema_org_uris(graph)
-    full.pre_inferenced = False
-    full._target_graph = None
-    full.options["use_shapes"] = None
-    conforms, report, _ = full.run()
-
-    def results(g):
-        keys = (SH.focusNode, SH.resultPath, SH.sourceShape, SH.resultSeverity)
-        return {
-            tuple(g.value(r, k) for k in keys)
-            for r in g.subjects(SH.resultSeverity, None)
-            if "DomainRule" not in str(g.value(r, SH.sourceShape))
-        }
-
-    assert prefiltered.conforms == conforms
-    assert results(prefiltered.report_graph) == results(report)
+    assert len(selected) < len(default_validator._target_index._indexed)
 
 
 def test_concurrent_calls_do_not_share_per_call_state(monkeypatch):
@@ -197,3 +236,29 @@ def test_advanced_mode_runs_every_shape(monkeypatch):
     validator._validator.options["advanced"] = True
     validator.validate_graph(graph, normalize_schema_org=False)
     assert seen["use_shapes"] is None
+
+
+def test_class_targets_match_subclasses_declared_in_the_page(default_validator):
+    # No fixture declares its own subclasses; a page typed only with a local
+    # subclass of schema:Book must still get the Book shapes (RDFS inference adds
+    # the schema:Book type before the shapes are picked).
+    graph = Graph().parse(
+        data="""
+        @prefix schema: <http://schema.org/> .
+        @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+        @prefix ex: <https://example.com/> .
+        ex:MyBook rdfs:subClassOf schema:Book .
+        ex:item a ex:MyBook ; schema:name "A book" ; schema:isbn 42 .
+        """,
+        format="turtle",
+    )
+
+    prefiltered = default_validator.validate_graph(graph)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(default_validator._target_index, "select", lambda _: None)
+        full = default_validator.validate_graph(graph)
+
+    assert _report_results(full.report_graph), "fixture must trigger Book shapes"
+    assert _report_results(prefiltered.report_graph) == _report_results(
+        full.report_graph
+    )
