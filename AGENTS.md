@@ -38,6 +38,9 @@
   `Course` → `Organization`/`CreativeWork`, `Review` → `Rating`/`AggregateRating`/
   `ItemList`) when both appear in a feature definition. This prevents constraints
   from firing on unrelated nodes.
+- `wordlift-*.ttl` shapes are the hand-maintained WordLift rule set, on by
+  default, for rules WordLift keeps when Google drops them (for example
+  FAQPage). The Google generator never writes them.
 - The SHACL generator detects "one of" requirements in Google Search Gallery docs
   and emits `sh:or` constraints so any listed property satisfies the requirement.
 - The SHACL generator treats explicit table option branches (for example

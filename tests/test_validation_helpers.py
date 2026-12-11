@@ -163,3 +163,21 @@ def test_prepared_validator_reuses_warmed_validator(
     assert run_calls["count"] == 2
     assert first.conforms is True
     assert second.report_text == "ok"
+
+
+def test_default_shapes_report_faqpage_issues_under_wordlift_rule_set(
+    tmp_path: Path,
+) -> None:
+    data = tmp_path / "faq.jsonld"
+    data.write_text(
+        '{"@context": "https://schema.org", "@type": "FAQPage",'
+        ' "mainEntity": {"@type": "Question", "name": "Q?"}}',
+        encoding="utf-8",
+    )
+    result = shacl.validate_file(data.as_posix())
+    rule_sets = {
+        issue.rule_set
+        for issue in shacl.extract_validation_issues(result)
+        if issue.level == "error"
+    }
+    assert "wordlift-faqpage" in rule_sets

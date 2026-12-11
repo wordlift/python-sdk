@@ -1,12 +1,11 @@
-@prefix : <https://wordlift.io/shacl/google/google-faqpage/> .
+@prefix : <https://wordlift.io/shacl/wordlift/wordlift-faqpage/> .
 @prefix sh: <http://www.w3.org/ns/shacl#> .
 @prefix schema: <http://schema.org/> .
 
-# Source: https://developers.google.com/search/docs/appearance/structured-data/faqpage
-# Generated: 2026-02-26T15:42:02Z
+# Curated by WordLift. Origin: Google FAQPage rules, deprecated by Google in May 2026.
 # Notes: required properties => errors; recommended properties => warnings.
 
-:google_FAQPageShape
+:wordlift_FAQPageShape
   a sh:NodeShape ;
   sh:targetClass schema:FAQPage ;
   sh:property [
