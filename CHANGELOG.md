@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- FAQPage rules move from `google-faqpage.ttl` to the new WordLift rule set
+  (`wordlift-faqpage.ttl`), on by default. Google no longer supports FAQ rich
+  results, but WordLift still validates FAQPage markup. Issues now report
+  `rule_set="wordlift-faqpage"`.
+
 ## 8.9.0 - 2026-12-07
 
 ### Added
