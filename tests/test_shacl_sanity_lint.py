@@ -21,16 +21,17 @@ def _schema_property_names() -> set[str]:
     return set(PATH_PROP_RE.findall(text))
 
 
-def _google_shape_paths() -> list[Path]:
+def _feature_shape_paths() -> list[Path]:
     return sorted(
         path
-        for path in SHAPES_DIR.glob("google-*.ttl")
-        if path.is_file() and path.name != "schemaorg-grammar.ttl"
+        for pattern in ("google-*.ttl", "wordlift-*.ttl")
+        for path in SHAPES_DIR.glob(pattern)
+        if path.is_file()
     )
 
 
 def test_google_shacls_have_target_classes() -> None:
-    for shape_path in _google_shape_paths():
+    for shape_path in _feature_shape_paths():
         text = shape_path.read_text(encoding="utf-8")
         assert TARGET_CLASS_RE.search(text), f"Missing targetClass in {shape_path}"
 
@@ -39,7 +40,7 @@ def test_google_shacl_paths_use_known_schema_properties() -> None:
     known_props = _schema_property_names()
     assert known_props, "Failed to load schema.org property names from grammar shape."
 
-    for shape_path in _google_shape_paths():
+    for shape_path in _feature_shape_paths():
         text = shape_path.read_text(encoding="utf-8")
         used_props = set(PATH_PROP_RE.findall(text))
         unknown = sorted(

@@ -249,7 +249,7 @@ def _load_google_shapes() -> Graph:
     for entry in shapes_dir.iterdir():
         if not entry.is_file() or not entry.name.endswith(".ttl"):
             continue
-        if entry.name.startswith("google-") or entry.name == "review-snippet.ttl":
+        if entry.name.startswith(("google-", "wordlift-")) or entry.name == "review-snippet.ttl":
             graph.parse(data=entry.read_text(encoding="utf-8"), format="turtle")
     _GOOGLE_SHAPES_CACHE = graph
     return graph
