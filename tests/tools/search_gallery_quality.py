@@ -36,9 +36,15 @@ def compute_outcomes() -> list[SampleOutcome]:
     outcomes: list[SampleOutcome] = []
 
     for slug, entry in manifest.items():
-        shape_name = f"google-{slug}"
-        shape_path = SHAPES_ROOT / f"{shape_name}.ttl"
-        if not shape_path.exists():
+        shape_name = next(
+            (
+                name
+                for name in (f"google-{slug}", f"wordlift-{slug}")
+                if (SHAPES_ROOT / f"{name}.ttl").exists()
+            ),
+            None,
+        )
+        if shape_name is None:
             continue
         for sample in entry["jsonld_samples"]:
             sample_path = Path(sample["path"])
