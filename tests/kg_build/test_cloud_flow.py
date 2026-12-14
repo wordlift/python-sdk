@@ -705,3 +705,34 @@ async def test_cloud_flow_sheets_requires_service_account_in_run() -> None:
             container_factory=lambda _: _Container(_Workflow()),
             protocol_factory=lambda *_args, **_kwargs: _Protocol(),
         )
+
+
+class _ClosableContainer(_Container):
+    def __init__(self, workflow):
+        super().__init__(workflow)
+        self.closed = False
+
+    def close(self):
+        self.closed = True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("workflow", [_Workflow(), _FailingWorkflow()])
+async def test_cloud_flow_closes_container_on_success_and_failure(workflow) -> None:
+    container = _ClosableContainer(workflow)
+
+    try:
+        await run_cloud_workflow(
+            config=CloudWorkflowConfig(
+                wordlift_key="key",
+                sheets_service_account_json="{}",
+                urls=["https://example.com"],
+            ),
+            configuration_provider_create=lambda _: object(),
+            container_factory=lambda _: container,
+            protocol_factory=lambda *_args, **_kwargs: _Protocol(),
+        )
+    except RuntimeError:
+        pass
+
+    assert container.closed is True

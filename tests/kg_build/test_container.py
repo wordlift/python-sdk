@@ -121,3 +121,27 @@ async def test_get_context_keeps_a_lookup_already_registered(monkeypatch):
     await container.get_context()
 
     assert context.extensions[IMPORT_HASH_LOOKUP_EXTENSION] is lookup
+
+
+@pytest.mark.asyncio
+async def test_fetch_executor_has_one_thread_per_concurrent_url():
+    container = KgBuildApplicationContainer(
+        configuration_provider=_make_provider({"CONCURRENCY": 30})
+    )
+    container.set_protocol(MagicMock())
+    container.get_context = AsyncMock(return_value=MagicMock())
+
+    first = await container.create_web_page_scrape_url_handler()
+    second = await container.create_web_page_scrape_url_handler()
+
+    executor = first._fetch_executor
+    assert executor is second._fetch_executor
+    assert executor._max_workers == 30
+    container.close()
+    assert container._fetch_executor is None
+
+
+def test_close_without_executor_is_a_no_op():
+    container = KgBuildApplicationContainer(configuration_provider=_make_provider())
+    container.close()
+    assert container._fetch_executor is None
