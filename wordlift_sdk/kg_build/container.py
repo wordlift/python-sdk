@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from concurrent.futures import ThreadPoolExecutor
 from typing import Optional
 
 from wordlift_sdk.container.application_container import ApplicationContainer
@@ -26,6 +27,26 @@ class KgBuildApplicationContainer(ApplicationContainer):
     def __init__(self, configuration_provider):
         super().__init__(configuration_provider)
         self.protocol: Optional[WebPageImportProtocolInterface] = None
+        self._fetch_executor: Optional[ThreadPoolExecutor] = None
+
+    def _concurrency(self) -> int:
+        return int(self._configuration_provider.get_value("CONCURRENCY", 2))
+
+    def _get_fetch_executor(self) -> ThreadPoolExecutor:
+        # One thread per concurrent URL: a fetch blocks its thread for the whole
+        # crawler round trip, so a smaller pool (the loop's default executor is
+        # min(32, cpu_count + 4)) would cap fetches below CONCURRENCY.
+        if self._fetch_executor is None:
+            self._fetch_executor = ThreadPoolExecutor(
+                max_workers=self._concurrency(), thread_name_prefix="worai_fetch"
+            )
+        return self._fetch_executor
+
+    def close(self) -> None:
+        """Release the fetch threads; the next handler gets a new pool."""
+        if self._fetch_executor is not None:
+            self._fetch_executor.shutdown(wait=False)
+            self._fetch_executor = None
 
     def set_protocol(self, protocol: WebPageImportProtocolInterface):
         self.protocol = protocol
@@ -61,10 +82,11 @@ class KgBuildApplicationContainer(ApplicationContainer):
             context=await self.get_context(),
             configuration_provider=self._configuration_provider,
             web_page_scrape_callback=self.protocol,
+            fetch_executor=self._get_fetch_executor(),
         )
 
     async def create_kg_import_workflow(self) -> KgImportWorkflow:
-        concurrency = self._configuration_provider.get_value("CONCURRENCY", 2)
+        concurrency = self._concurrency()
         logger.info("URL fetch concurrency: %d", concurrency)
         url_source = await self.create_new_or_changed_source()
 

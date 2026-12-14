@@ -134,15 +134,20 @@ def test_prepared_validator_reuses_warmed_validator(
 
     class _FakeShaclGraph:
         def __init__(self):
-            self.shapes = object()
+            self.shapes = []
 
     class _FakeValidator:
         def __init__(self, data_graph, *, shacl_graph, options):
             init_calls["count"] += 1
             self.data_graph = data_graph
             self.shacl_graph = _FakeShaclGraph()
+            self.options = dict(options)
             self.pre_inferenced = False
             self._target_graph = None
+
+        @classmethod
+        def _run_pre_inference(cls, target_graph, inference_option):
+            pass
 
         def run(self):
             run_calls["count"] += 1

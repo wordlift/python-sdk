@@ -449,3 +449,41 @@ def test_format_failure_diagnostics_keeps_simple_loader_http_fields() -> None:
         {"status_code": 403, "cf_mitigated": "challenge"}
     )
     assert diag == '{"cf_mitigated":"challenge","status_code":403}'
+
+
+@pytest.mark.asyncio
+async def test_ingestion_bridge_handler_fetches_on_injected_executor(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    provider = MagicMock()
+    provider.get_value.side_effect = lambda key, default=None: default
+    seen_threads: list[str] = []
+
+    def _fake_ingestion(settings):
+        seen_threads.append(threading.current_thread().name)
+        return SimpleNamespace(
+            pages=[
+                SimpleNamespace(
+                    url="https://example.com",
+                    final_url=None,
+                    status_code=200,
+                    html="<html>ok</html>",
+                )
+            ],
+            events=[],
+        )
+
+    monkeypatch.setattr(_handler_mod, "run_ingestion", _fake_ingestion)
+    with ThreadPoolExecutor(max_workers=1, thread_name_prefix="fetch_test") as pool:
+        handler = IngestionWebPageScrapeUrlHandler(
+            context=MagicMock(),
+            configuration_provider=provider,
+            web_page_scrape_callback=AsyncMock(),
+            fetch_executor=pool,
+        )
+        await handler(Url(value="https://example.com"))
+
+    assert seen_threads and seen_threads[0].startswith("fetch_test")

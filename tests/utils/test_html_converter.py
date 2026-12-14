@@ -133,3 +133,29 @@ class TestHtmlConverter:
         root = ET.fromstring(xhtml_output)
         assert root.findall(".//div")
         assert root.findall(".//h1")
+
+
+def test_strip_invalid_xml_chars_keeps_exactly_the_xml_char_production():
+    converter = HtmlConverter()
+    every_codepoint = "".join(chr(cp) for cp in range(0x110000))
+
+    stripped = converter._strip_invalid_xml_chars(every_codepoint)
+
+    def is_xml_char(cp: int) -> bool:
+        # The XML 1.0 Char production, written out independently of the code.
+        return (
+            cp in (0x9, 0xA, 0xD)
+            or 0x20 <= cp <= 0xD7FF
+            or 0xE000 <= cp <= 0xFFFD
+            or 0x10000 <= cp <= 0x10FFFF
+        )
+
+    assert stripped == "".join(ch for ch in every_codepoint if is_xml_char(ord(ch)))
+
+
+def test_char_refs_outside_unicode_are_dropped():
+    converter = HtmlConverter()
+
+    assert (
+        converter._strip_invalid_xml_char_refs("a&#x110000;b&#65;&#0;c") == "ab&#65;c"
+    )

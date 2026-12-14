@@ -5,6 +5,7 @@ import functools
 import json
 import logging
 import re
+from concurrent.futures import Executor
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
@@ -45,8 +46,13 @@ class IngestionWebPageScrapeUrlHandler(UrlHandler):
         context: Context,
         configuration_provider: ConfigurationProvider,
         web_page_scrape_callback: WebPageImportProtocolInterface,
+        fetch_executor: Executor | None = None,
     ) -> None:
+        """*fetch_executor* runs the blocking page fetch. ``None`` uses the event
+        loop's default executor, which caps parallel fetches at
+        ``min(32, os.cpu_count() + 4)`` whatever the workflow concurrency is."""
         self._context = context
+        self._fetch_executor = fetch_executor
         self._configuration_provider = configuration_provider
         self._web_page_scrape_callback = web_page_scrape_callback
         self._follow_redirects = FollowRedirects.parse(
@@ -57,7 +63,7 @@ class IngestionWebPageScrapeUrlHandler(UrlHandler):
         settings = self._build_settings(url)
         loop = asyncio.get_event_loop()
         result = await loop.run_in_executor(
-            None, functools.partial(run_ingestion, settings)
+            self._fetch_executor, functools.partial(run_ingestion, settings)
         )
 
         if not result.pages:
