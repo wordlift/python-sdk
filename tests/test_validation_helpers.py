@@ -148,7 +148,7 @@ def test_prepared_validator_reuses_warmed_validator(
             run_calls["count"] += 1
             return True, Graph(), "ok"
 
-    monkeypatch.setattr("pyshacl.Validator", _FakeValidator)
+    monkeypatch.setattr(shacl, "_IdOnlySkippingValidator", _FakeValidator)
     prepared = shacl.PreparedShapes(
         shape_specs=("google-article.ttl",),
         shapes_graph=Graph(),
