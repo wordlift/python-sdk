@@ -1,5 +1,13 @@
 # Changelog
 
+## 8.10.1 - 2026-12-22
+
+### Fixed
+
+- Validation issues from Google "one of" rules (`sh:or`) no longer have a null
+  `result_path`; it now lists the alternative properties (for example
+  `hasPart | isPartOf`). (WOR-1840)
+
 ## 8.10.0 - 2026-12-14
 
 ### Changed
