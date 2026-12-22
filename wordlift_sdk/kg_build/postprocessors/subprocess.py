@@ -24,8 +24,11 @@ from .types import (
     PersistentWorkerTransportError,
     _SubprocessRunner,
 )
+from .worker_logs import StderrRelay, relay_lines, worker_environment
 
 logger = logging.getLogger(__name__)
+
+_SHUTDOWN_GRACE_SECONDS = 5
 
 
 class PersistentPostprocessorClient:
@@ -33,6 +36,7 @@ class PersistentPostprocessorClient:
         self._spec = spec
         self._root_dir = root_dir
         self._process: subprocess.Popen[str] | None = None
+        self._relay: StderrRelay | None = None
         self._next_job_id = 0
 
     def close(self) -> None:
@@ -45,10 +49,13 @@ class PersistentPostprocessorClient:
             if process.poll() is None and process.stdin is not None:
                 process.stdin.write(json.dumps({"op": "shutdown"}) + "\n")
                 process.stdin.flush()
+                # Let the worker exit on its own so the relay reads its last lines.
+                process.wait(timeout=_SHUTDOWN_GRACE_SECONDS)
         except Exception:
             pass
 
         self._terminate(process)
+        self._stderr_tail()
 
     def process_graph(
         self,
@@ -134,8 +141,14 @@ class PersistentPostprocessorClient:
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             cwd=str(self._root_dir),
+            env=worker_environment(),
+            # Strict decoding would stop the stderr relay at the first stray
+            # byte, and an undrained pipe blocks the worker.
+            errors="replace",
             bufsize=1,
         )
+        if process.stderr is not None:
+            self._relay = StderrRelay(process.stderr, self._spec.class_path)
 
         try:
             ready = self._read_message(
@@ -146,7 +159,7 @@ class PersistentPostprocessorClient:
             raise
 
         if ready.get("op") != "ready" or ready.get("ok") is not True:
-            stderr = self._read_stderr(process)
+            stderr = self._stderr_tail()
             self._terminate(process)
             raise PersistentWorkerTransportError(
                 f"Postprocessor worker failed to start: {self._spec.class_path}"
@@ -175,7 +188,7 @@ class PersistentPostprocessorClient:
 
         line = process.stdout.readline()
         if not line:
-            stderr = self._read_stderr(process)
+            stderr = self._stderr_tail()
             self._terminate(process)
             raise PersistentWorkerTransportError(
                 f"Postprocessor worker exited unexpectedly: {self._spec.class_path}"
@@ -189,13 +202,10 @@ class PersistentPostprocessorClient:
                 "Postprocessor worker returned invalid JSON response."
             ) from exc
 
-    def _read_stderr(self, process: subprocess.Popen[str]) -> str:
-        if process.stderr is None:
-            return ""
-        try:
-            return (process.stderr.read() or "").strip()
-        except Exception:
-            return ""
+    def _stderr_tail(self) -> str:
+        """The worker's last stderr lines; the relay has already logged them all."""
+        relay, self._relay = self._relay, None
+        return relay.tail() if relay is not None else ""
 
     def _terminate(self, process: subprocess.Popen[str]) -> None:
         if process.poll() is None:
@@ -304,9 +314,13 @@ class OneshotSubprocessPostprocessor:
             text=True,
             capture_output=True,
             cwd=str(self.root_dir),
+            env=worker_environment(),
+            errors="replace",
             timeout=self.spec.timeout_seconds,
             check=False,
         )
+        if completed.returncode == 0:
+            relay_lines((completed.stderr or "").splitlines(), self.spec.class_path)
         if completed.returncode != 0:
             stderr = (completed.stderr or "").strip()
             raise RuntimeError(

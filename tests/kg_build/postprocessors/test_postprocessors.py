@@ -24,6 +24,7 @@ from wordlift_sdk.kg_build.postprocessors import (
     load_postprocessors_for_profile,
 )
 from wordlift_sdk.kg_build.postprocessors.graph_io import _build_runner_payload
+from wordlift_sdk.kg_build.postprocessors.worker_logs import LOG_LEVEL_ENV
 from wordlift_sdk.kg_build.postprocessors.subprocess import (
     OneshotSubprocessPostprocessor,
     PersistentSubprocessPostprocessor,
@@ -768,7 +769,12 @@ def test_subprocess_uses_inherited_environment_without_pythonpath_injection(
 
     kwargs = captured["kwargs"]
     assert isinstance(kwargs, dict)
-    assert "env" not in kwargs
+    env = kwargs["env"]
+    # Inherited as is: the only addition is the log level, and PYTHONPATH is untouched.
+    assert set(env) - set(os.environ) <= {LOG_LEVEL_ENV}
+    assert {k: v for k, v in env.items() if k != LOG_LEVEL_ENV} == {
+        k: v for k, v in os.environ.items() if k != LOG_LEVEL_ENV
+    }
 
 
 def test_close_loaded_postprocessors_calls_handler_close() -> None:

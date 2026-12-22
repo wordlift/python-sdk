@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Postprocessor worker logs reach the sync log. Workers configure logging at the
+  parent's level (`WORDLIFT_POSTPROCESSOR_LOG_LEVEL`) and the parent drains their
+  stderr on a thread, re-logging each line under its original logger and level.
+  Before, `persistent` workers' stderr was read only when a worker died, so every
+  log line was lost, and a worker that had written about 64 KB to stderr blocked
+  on its next write until the job raised `subprocess.TimeoutExpired` (#76).
+- `persistent` workers get up to 5 s to exit after `shutdown` before they are
+  killed, so their last log lines are not lost.
+
 ## 8.10.0 - 2026-12-14
 
 ### Changed

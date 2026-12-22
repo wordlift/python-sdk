@@ -80,7 +80,16 @@ Execution contract:
   - in persistent mode, each worker instance handles one in-flight job at a time
 - working directory is repo root.
 - subprocesses inherit the parent environment as-is; SDK does not inject or rewrite
-  `PYTHONPATH`.
+  `PYTHONPATH`. The one addition is `WORDLIFT_POSTPROCESSOR_LOG_LEVEL` (the parent's
+  root log level, unless already set).
+- logging: a worker configures the root logger at that level, writing
+  `LEVEL logger: message` lines to stderr. The parent drains each worker's stderr
+  on a thread and re-logs every line under the original logger name and level, so
+  `logging.getLogger(__name__).warning(...)` in a postprocessor appears in the sync
+  log. Other stderr output (tracebacks, `warnings`) is relayed under
+  `wordlift_sdk.kg_build.postprocessors.worker`, prefixed with the class path.
+  `oneshot` relays on success; on failure stderr is in the raised error.
+  Workers must not print to stdout: it carries the job protocol.
 - graph exchange uses temp files in N-Quads:
   - input: `input_graph.nq`
   - output: `output_graph.nq`

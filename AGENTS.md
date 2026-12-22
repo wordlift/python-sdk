@@ -230,6 +230,12 @@
   `postprocessor_runtime` with deterministic inheritance
   (`profiles.<name>` -> `profiles._base` -> `persistent` default); `persistent`
   keeps one long-lived worker per class across callbacks.
+- `wordlift_sdk.kg_build` postprocessor worker logs are relayed, not discarded:
+  `postprocessors/worker_logs.py` configures worker logging
+  (`LEVEL logger: message` on stderr, level from
+  `WORDLIFT_POSTPROCESSOR_LOG_LEVEL`) and `StderrRelay` drains each persistent
+  worker's stderr on a daemon thread. Never leave a worker's stderr unread: the
+  pipe fills at about 64 KB and the worker blocks.
 - Worai-facing cloud orchestration is standardized on
   `wordlift_sdk.kg_build.cloud_flow.run_cloud_workflow` as canonical path.
 - `wordlift_sdk.kg_build` postprocessor manifests use file-level precedence:

@@ -13,6 +13,7 @@ from typing import Any
 from rdflib import Dataset, Graph
 
 from .oneshot import _build_context
+from .worker_logs import configure_worker_logging
 
 
 def _load_class(class_path: str):
@@ -52,6 +53,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Persistent postprocessor worker.")
     parser.add_argument("--class", dest="class_path", required=True)
     args = parser.parse_args()
+    configure_worker_logging()
 
     try:
         processor_class = _load_class(args.class_path)
