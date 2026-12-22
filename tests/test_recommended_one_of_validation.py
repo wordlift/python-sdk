@@ -176,3 +176,23 @@ def test_product_offer_price_currency_recommended_either_or_is_warning_only(
         with_price_currency_result.report_text
     )
     assert expected not in with_price_currency_messages
+
+
+def test_one_of_warning_reports_the_alternative_property_paths(tmp_path: Path) -> None:
+    payload = {
+        "@context": {"@vocab": "http://schema.org/"},
+        "@type": "Dataset",
+        "name": "Dataset Name",
+        "description": "Dataset Description " + "x" * 40,
+    }
+    result = shacl.validate_file(
+        _write_jsonld(tmp_path, "dataset.jsonld", payload).as_posix(),
+        shape_specs=["google-dataset"],
+    )
+    issue = next(
+        i
+        for i in extract_validation_issues(result)
+        if "at least one of hasPart or isPartOf" in i.message
+    )
+    assert issue.result_path is not None
+    assert "hasPart" in issue.result_path and "isPartOf" in issue.result_path

@@ -889,6 +889,22 @@ def format_shacl_path(
     return None
 
 
+def _or_branch_paths(shapes_graph: Graph, source_shape: Identifier | None) -> str | None:
+    """Paths of the properties a "one of" (sh:or) rule accepts, as `a | b`."""
+    if source_shape is None:
+        return None
+    names: list[str] = []
+    for head in shapes_graph.objects(source_shape, SH["or"]):
+        for branch in Collection(shapes_graph, head):
+            for prop in shapes_graph.objects(branch, SH.property):
+                path = format_shacl_path(
+                    shapes_graph.value(prop, SH.path), shapes_graph
+                )
+                if path and path not in names:
+                    names.append(path)
+    return " | ".join(names) or None
+
+
 def extract_validation_issues(
     result: ValidationResult, source_jsonld: object = None
 ) -> list[ValidationIssue]:
@@ -920,7 +936,8 @@ def extract_validation_issues(
                 severity=str(severity) if severity else str(SH.Violation),
                 focus_node=public_id,
                 node_pointer=node_pointer,
-                result_path=format_shacl_path(path_term, result.shapes_graph),
+                result_path=format_shacl_path(path_term, result.shapes_graph)
+                or _or_branch_paths(result.shapes_graph, source_shape),
                 rule_id=str(source_shape) if source_shape is not None else None,
                 rule_set=result.shape_source_map.get(source_shape)
                 if source_shape is not None
