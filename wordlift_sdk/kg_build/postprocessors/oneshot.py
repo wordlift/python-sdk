@@ -12,6 +12,7 @@ from rdflib import Dataset, Graph
 
 from .types import PostprocessorContext
 from .processors.id_allocator import IdAllocator
+from .worker_logs import configure_worker_logging
 
 
 def _build_context(payload: dict[str, Any]) -> PostprocessorContext:
@@ -80,6 +81,7 @@ def main() -> None:
     parser.add_argument("--output-graph", required=True)
     parser.add_argument("--context", required=True)
     args = parser.parse_args()
+    configure_worker_logging()
 
     try:
         context_payload = json.loads(Path(args.context).read_text(encoding="utf-8"))
