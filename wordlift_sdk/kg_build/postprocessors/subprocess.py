@@ -142,6 +142,9 @@ class PersistentPostprocessorClient:
             stderr=subprocess.PIPE,
             cwd=str(self._root_dir),
             env=worker_environment(),
+            # Strict decoding would stop the stderr relay at the first stray
+            # byte, and an undrained pipe blocks the worker.
+            errors="replace",
             bufsize=1,
         )
         if process.stderr is not None:
@@ -312,6 +315,7 @@ class OneshotSubprocessPostprocessor:
             capture_output=True,
             cwd=str(self.root_dir),
             env=worker_environment(),
+            errors="replace",
             timeout=self.spec.timeout_seconds,
             check=False,
         )

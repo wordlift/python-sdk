@@ -91,10 +91,13 @@ class StderrRelay:
     def _run(self) -> None:
         try:
             relay_lines(self._lines(), self._source, self._log)
-        except (OSError, ValueError):  # the pipe closed under the reader
-            pass
+        except Exception as exc:
+            if not self._stream.closed:  # a closed pipe is a normal end
+                relay_logger.warning(
+                    "Stopped relaying stderr for %s: %r", self._source, exc
+                )
 
     def tail(self, timeout: float = 2.0) -> str:
         """The last lines, once the worker's stderr has closed or `timeout` passes."""
         self._thread.join(timeout)
-        return "\n".join(self._tail).strip()
+        return "\n".join(list(self._tail)).strip()

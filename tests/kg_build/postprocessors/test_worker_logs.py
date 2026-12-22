@@ -248,3 +248,52 @@ def test_oneshot_worker_logs_are_relayed_on_success(
     assert ("acme.once", "ran once") in [
         (r.name, r.getMessage()) for r in caplog.records
     ]
+
+
+def test_stderr_relay_logs_why_it_stopped_on_an_unexpected_error(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    class Broken(io.StringIO):
+        def __iter__(self):
+            raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
+
+    with caplog.at_level(logging.WARNING):
+        StderrRelay(Broken(), "acme:Pp").tail()
+    assert any(
+        r.name == relay_logger.name
+        and "Stopped relaying stderr for acme:Pp" in r.getMessage()
+        for r in caplog.records
+    )
+
+
+def test_a_stray_byte_on_stderr_neither_stops_the_relay_nor_blocks(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    _write_module(
+        tmp_path,
+        """
+        import logging, os, sys
+        log = logging.getLogger("acme.bytes")
+        class Bytes:
+            def process_graph(self, graph, context):
+                sys.stderr.flush()
+                os.write(2, b"\\xff\\xfe native noise\\n")
+                for i in range(800):
+                    log.warning("line %05d %s", i, "x" * 90)
+                return graph
+        """,
+    )
+    _write_graph_nquads(Graph(), tmp_path / "in.nq")
+    client = PersistentPostprocessorClient(
+        spec=_spec("noisy_pp:Bytes"), root_dir=tmp_path
+    )
+    with caplog.at_level(logging.WARNING):
+        client.process_graph(
+            input_graph_path=tmp_path / "in.nq",
+            output_graph_path=tmp_path / "out.nq",
+            context_payload={},
+        )
+        client.close()
+    messages = [r.getMessage() for r in caplog.records]
+    assert sum(r.name == "acme.bytes" for r in caplog.records) == 800
+    assert any("native noise" in m for m in messages)

@@ -83,13 +83,19 @@ def _load_manifest_specs(manifest_path: Path) -> list[PostprocessorSpec]:
                 f"{manifest_path}: postprocessors[{index}].class must be "
                 "'package.module:ClassName'."
             )
-        specs.append(PostprocessorSpec(
-            class_path=class_path.strip(),
-            python=_as_str(row.get("python"), default_python),
-            timeout_seconds=_as_positive_int(row.get("timeout_seconds"), default_timeout),
-            enabled=_as_bool(row.get("enabled"), default_enabled),
-            keep_temp_on_error=_as_bool(row.get("keep_temp_on_error"), default_keep_temp),
-        ))
+        specs.append(
+            PostprocessorSpec(
+                class_path=class_path.strip(),
+                python=_as_str(row.get("python"), default_python),
+                timeout_seconds=_as_positive_int(
+                    row.get("timeout_seconds"), default_timeout
+                ),
+                enabled=_as_bool(row.get("enabled"), default_enabled),
+                keep_temp_on_error=_as_bool(
+                    row.get("keep_temp_on_error"), default_keep_temp
+                ),
+            )
+        )
     return specs
 
 
