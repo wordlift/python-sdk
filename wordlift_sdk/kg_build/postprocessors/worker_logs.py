@@ -100,4 +100,4 @@ class StderrRelay:
     def tail(self, timeout: float = 2.0) -> str:
         """The last lines, once the worker's stderr has closed or `timeout` passes."""
         self._thread.join(timeout)
-        return "\n".join(list(self._tail)).strip()
+        return "\n".join(self._tail).strip()
